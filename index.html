@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1" />
+<title>Door of Dusk</title>
+<style>
+  :root{
+    --ui-bg:#0b0b12; --ui-panel:#141426; --ui-accent:#7e6cff; --ui-text:#e8e8f2; --ui-muted:#9aa0a6;
+    --danger:#ff3b3b; --ok:#46d369; --warn:#ffbf47;
+  }
+  *{box-sizing:border-box;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,Arial}
+  html,body{margin:0;background:#000;height:100%;overflow:hidden}
+  #game{position:fixed;inset:0;background:#000}
+  /* HUD */
+  .hud{position:fixed;left:0;right:0;bottom:0;display:flex;gap:.5rem;align-items:center;justify-content:center;padding:.6rem .8rem;background:linear-gradient(180deg,transparent,rgba(0,0,0,.55) 35%, rgba(0,0,0,.85));}
+  .slot{display:flex;align-items:center;gap:.4rem;padding:.45rem .6rem;border:1px solid rgba(255,255,255,.12);border-radius:.65rem;background:rgba(20,20,30,.7);color:var(--ui-text);cursor:pointer;min-width:96px;user-select:none;transition:.15s transform, .15s background}
+  .slot:hover{transform:translateY(-1px);background:rgba(30,30,48,.8)}
+  .slot.active{outline:2px solid var(--ui-accent);box-shadow:0 0 0 3px rgba(126,108,255,.25) inset}
+  .sp{font-weight:600}
+  .meters{position:fixed;left:12px;top:12px;display:flex;gap:.5rem;flex-direction:column;color:var(--ui-text)}
+  .bar{width:220px;height:10px;border-radius:999px;background:#2a2a3f;overflow:hidden;box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+  .fill{height:100%}
+  .row{display:flex;align-items:center;gap:.5rem}
+  .tiny{font-size:.8rem;color:var(--ui-muted)}
+  .center-fade{position:fixed;left:0;top:0;right:0;bottom:0;pointer-events:none;background:radial-gradient(ellipse at center, rgba(0,0,0,0) 35%, rgba(0,0,0,.25) 60%, rgba(0,0,0,.6) 85%)}
+  /* Modal */
+  .modalBack{position:fixed;inset:0;background:linear-gradient(180deg,#1c1230,#0a0613);display:flex;align-items:center;justify-content:center}
+  .card{width:min(720px,94vw);background:rgba(10,10,20,.7);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.08);border-radius:20px;color:var(--ui-text);padding:18px 18px 12px;box-shadow:0 30px 120px rgba(126,108,255,.25)}
+  h1{margin:.2rem 0 0;font-size:1.9rem;letter-spacing:.5px}
+  .subtitle{color:#cdbaff;margin:.1rem 0 1rem}
+  .split{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .how{padding:12px;border-radius:14px;background:rgba(20,20,35,.6);border:1px dashed rgba(255,255,255,.12)}
+  .how ul{margin:.3rem 0 .6rem 1rem}
+  .btns{display:flex;gap:.6rem;flex-wrap:wrap;margin-top:.6rem}
+  button{appearance:none;border:0;border-radius:12px;padding:.7rem 1rem;font-weight:600;cursor:pointer;background:var(--ui-accent);color:#0d0b18;transition:.15s transform, .15s filter}
+  button:hover{transform:translateY(-1px);filter:brightness(1.05)}
+  .muted{background:#23233a;color:#cfd3ff;border:1px solid rgba(255,255,255,.06)}
+  .tiny-note{margin-top:.35rem;color:#c7c2ff;font-size:.85rem}
+  .tag{display:inline-block;padding:.25rem .5rem;border-radius:999px;background:#2a2148;color:#cdbaff;font-size:.75rem;margin-left:.4rem}
+  .foot{margin-top:.25rem;display:flex;align-items:center;justify-content:space-between;color:#b8b8d6}
+  .kbd{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;background:#1b1b2b;padding:.05rem .35rem;border-radius:6px;border:1px solid rgba(255,255,255,.08)}
+  /* Toast / overlay texts */
+  .toast{position:fixed;left:50%;top:24px;transform:translateX(-50%);background:rgba(20,20,34,.85);color:#fff;border:1px solid rgba(255,255,255,.12);padding:.6rem .9rem;border-radius:12px}
+  .centerText{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);color:#fff;font-size:2rem;text-shadow:0 2px 24px rgba(0,0,0,.7);text-align:center;white-space:pre-line}
+  .hidden{display:none}
+  /* Mobile hint */
+  .hint{position:fixed;right:10px;bottom:84px;background:rgba(0,0,0,.55);color:#fff;padding:.35rem .6rem;border-radius:8px;font-size:.8rem}
+  /* Coraline-purple “door room” vignette */
+  body.starting{background:radial-gradient(circle at 50% 40%, #7e6cff 0%, #5639ff 30%, #2a137a 55%, #14073a 75%, #080312 100%)}
+</style>
+</head>
+<body class="starting">
+<canvas id="game"></canvas>
+
+<!-- HUD -->
+<div class="meters">
+  <div class="row"><span>Health</span><div class="bar"><div id="barHealth" class="fill" style="background:linear-gradient(90deg,#ff6b6b,#ff3b3b);width:100%"></div></div></div>
+  <div class="row"><span>Hunger</span><div class="bar"><div id="barHunger" class="fill" style="background:linear-gradient(90deg,#46d369,#2fb34f);width:65%"></div></div></div>
+  <div class="row"><span>Daylight</span><div class="bar"><div id="barDay" class="fill" style="background:linear-gradient(90deg,#ffe08a,#ffd14a);width:100%"></div></div></div>
+  <div class="tiny">WASD/Arrows to move, <span class="kbd">E</span> use, <span class="kbd">1-4</span> equip, <span class="kbd">Space</span> attack, <span class="kbd">F</span> flashlight.</div>
+</div>
+<div class="hud" id="inventory">
+  <div class="slot active" data-item="flashlight">🔦 <span class="sp">Flashlight</span></div>
+  <div class="slot" data-item="axe">🪓 <span class="sp">Axe</span></div>
+  <div class="slot" data-item="food">🥫 <span class="sp">Food</span> <span id="foodCount" class="tag">3</span></div>
+  <div class="slot" data-item="sack">🎒 <span class="sp">Sack</span></div>
+</div>
+<div class="center-fade"></div>
+<div id="toast" class="toast hidden"></div>
+<div id="centerMsg" class="centerText hidden"></div>
+<div class="hint">Tap items to equip</div>
+
+<!-- Start Modal -->
+<div id="startModal" class="modalBack">
+  <div class="card">
+    <h1>Door of Dusk <span class="tag">Prototype</span></h1>
+    <div class="subtitle">Slip through the purple door. Survive the night. Don’t go outside after dark.</div>
+    <div class="split">
+      <div class="how">
+        <h3>How to Play</h3>
+        <ul>
+          <li>You start in a <b>purple door room</b>. Step through to the cabin.</li>
+          <li><b>Day</b> lasts 2 minutes. <b>Night</b> lasts 2 minutes. At night, <b>stay inside</b> or light the surroundings.</li>
+          <li>Use <b>Flashlight</b> (F) for visibility. <b>Axe</b> (Space) to fight/harvest. <b>Food</b> to reduce hunger.</li>
+          <li>Inventory is at the bottom — click/tap to equip.</li>
+        </ul>
+        <div class="tiny">Prototype uses simple 2.5D visuals and AI creatures that roam.</div>
+      </div>
+      <div class="how">
+        <h3>Mode</h3>
+        <div class="btns">
+          <button id="soloBtn">Solo</button>
+          <button id="multiBtn" class="muted">Multiplayer (Placeholder)</button>
+        </div>
+        <div class="tiny-note">Multiplayer UI is shown, networking is not enabled in this prototype.</div>
+        <div class="btns">
+          <button id="startBtn">Start Game</button>
+        </div>
+        <div class="foot">
+          <div>Controls: <span class="kbd">WASD</span> / <span class="kbd">Arrows</span>, <span class="kbd">1-4</span>, <span class="kbd">F</span>, <span class="kbd">Space</span>, <span class="kbd">E</span></div>
+          <div>Build: HTML5/Canvas</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d', { alpha:false });
+  let W = canvas.width = window.innerWidth;
+  let H = canvas.height = window.innerHeight;
+  window.addEventListener('resize', ()=>{ W=canvas.width=window.innerWidth; H=canvas.height=window.innerHeight; });
+
+  // ---- Game State ----
+  const state = {
+    mode: 'solo',
+    started: false,
+    inStartRoom: true,
+    time: 0,
+    dayLength: 120, // seconds
+    nightLength: 120, // seconds
+    isNight: false,
+    player: {
+      x: 0, y: 0, z: 0, dir: 0, speed: 2.6, fov: Math.PI/2.2, health: 100, hunger: 35,
+      item:'flashlight', food:3, flashlightOn:true, inside:true
+    },
+    house:{ x:0, y:0, w:420, h:320, door:{x:0, y:-170, r:46}},
+    trees: [],
+    scraps: [],
+    creatures: [],
+    particles: [],
+    keys: {},
+    lastFrame: performance.now(),
+  };
+
+  // World generation
+  function rand(a,b){return Math.random()*(b-a)+a}
+  function irand(a,b){return Math.floor(rand(a,b))}
+  function dist(ax,ay,bx,by){return Math.hypot(ax-bx, ay-by)}
+  function clamp(v,a,b){return Math.max(a,Math.min(b,v))}
+  function lerp(a,b,t){return a+(b-a)*t}
+
+  function genWorld(){
+    // Trees around the house
+    state.trees.length = 0;
+    for(let i=0;i<120;i++){
+      const r = rand(240, 1200);
+      const ang = rand(0, Math.PI*2);
+      const x = Math.cos(ang)*r + state.house.x;
+      const y = Math.sin(ang)*r + state.house.y;
+      state.trees.push({x,y,sz:rand(30,60)});
+    }
+    // Scraps (collectibles)
+    state.scraps.length = 0;
+    for(let i=0;i<18;i++){
+      const r = rand(260, 1000);
+      const ang = rand(0, Math.PI*2);
+      const x = Math.cos(ang)*r + state.house.x;
+      const y = Math.sin(ang)*r + state.house.y;
+      state.scraps.push({x,y,collected:false});
+    }
+    // Creatures
+    state.creatures.length = 0;
+    for(let i=0;i<6;i++){
+      spawnCreature();
+    }
+  }
+
+  function spawnCreature(){
+    const r = rand(500, 1400);
+    const ang = rand(0, Math.PI*2);
+    const x = Math.cos(ang)*r + state.house.x;
+    const y = Math.sin(ang)*r + state.house.y;
+    state.creatures.push({
+      x,y, vx:0, vy:0, speed: rand(0.7,1.6), hp: 60, seen:false, jitter: rand(0,1000)
+    });
+  }
+
+  // ---- Input ----
+  window.addEventListener('keydown', (e)=>{
+    state.keys[e.key.toLowerCase()] = true;
+    if(e.key==='f' || e.key==='F') toggleFlashlight();
+    if(e.key==='1') equip('flashlight');
+    if(e.key==='2') equip('axe');
+    if(e.key==='3') equip('food');
+    if(e.key==='4') equip('sack');
+    if(e.key===' ') attack();
+    if(e.key==='e'||e.key==='E') interact();
+  });
+  window.addEventListener('keyup', (e)=>{ state.keys[e.key.toLowerCase()] = false; });
+
+  // Inventory clicks
+  document.querySelectorAll('.slot').forEach(el=>{
+    el.addEventListener('click', ()=>{
+      equip(el.dataset.item);
+    });
+  });
+
+  function equip(item){
+    state.player.item = item;
+    document.querySelectorAll('.slot').forEach(s=>s.classList.toggle('active', s.dataset.item===item));
+    toast('Equipped: ' + itemLabel(item), 900);
+  }
+  function itemLabel(it){
+    return {flashlight:'Flashlight',axe:'Axe',food:'Food',sack:'Sack'}[it] || it;
+  }
+
+  // Flashlight toggle
+  function toggleFlashlight(){
+    if(state.player.item!=='flashlight') return;
+    state.player.flashlightOn = !state.player.flashlightOn;
+    toast(state.player.flashlightOn?'Flashlight ON':'Flashlight OFF', 800);
+  }
+
+  // Attack / harvest
+  function attack(){
+    if(state.player.item==='axe'){
+      swingAxe();
+    } else if(state.player.item==='food'){
+      if(state.player.food>0){
+        state.player.food--; updateCounts();
+        state.player.hunger = clamp(state.player.hunger+28, 0, 100);
+        particlesBurst(state.player.x, state.player.y, '#6cff9a');
+        toast('Ate food (+hunger)', 800);
+      } else {
+        toast('No food left!', 900);
+      }
+    }
+  }
+  function updateCounts(){
+    const el = document.getElementById('foodCount');
+    el.textContent = String(state.player.food);
+  }
+
+  function swingAxe(){
+    // Damage nearby creature or chop nearest tree for scrap
+    let hit = false;
+    for(const c of state.creatures){
+      if(dist(c.x,c.y,state.player.x,state.player.y) < 70){
+        c.hp -= irand(18,30); hit = true;
+        particlesBurst(c.x,c.y,'#ff6262');
+      }
+    }
+    if(!hit){
+      // Chop tree into 1 food with tiny chance, or scrap
+      let best=null, bd=9999;
+      for(const t of state.trees){
+        const d = dist(t.x,t.y,state.player.x,state.player.y);
+        if(d<bd){bd=d; best=t;}
+      }
+      if(best && bd<80){
+        // 70% scrap, 30% food
+        if(Math.random()<0.7){
+          state.scraps.push({x:best.x+rand(-8,8),y:best.y+rand(-8,8),collected:false});
+          particlesBurst(best.x,best.y,'#b0b0b0');
+          toast('You chopped scrap from a tree', 800);
+        } else {
+          state.player.food++; updateCounts();
+          particlesBurst(best.x,best.y,'#ffd47a');
+          toast('You found canned food!', 900);
+        }
+      } else {
+        toast('Nothing to hit', 600);
+      }
+    } else {
+      toast('Hit!', 400);
+    }
+  }
+
+  function interact(){
+    // Door between start room and cabin
+    if(state.inStartRoom){
+      // Walk through purple door (center)
+      state.inStartRoom = false;
+      state.player.x = state.house.x;
+      state.player.y = state.house.y + 60;
+      state.player.inside = true;
+      toast('You step through the door…', 1200);
+      document.body.classList.remove('starting');
+    } else {
+      // If near door and it’s night, warn
+      const d = dist(state.player.x,state.player.y,state.house.door.x,state.house.door.y);
+      if(d<70){
+        state.player.inside = !state.player.inside;
+        toast(state.player.inside?'You are inside.':'You step outside… be careful!', 1100);
+      }
+    }
+  }
+
+  // Toast
+  const toastEl = document.getElementById('toast');
+  let toastTimer = 0;
+  function toast(msg, ms=1200){
+    toastEl.textContent = msg;
+    toastEl.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(()=>toastEl.classList.add('hidden'), ms);
+  }
+
+  // Center message (Game Over / The End)
+  const centerMsg = document.getElementById('centerMsg');
+  function centerMessage(text, ms=1800){
+    centerMsg.textContent = text;
+    centerMsg.classList.remove('hidden');
+    setTimeout(()=>centerMsg.classList.add('hidden'), ms);
+  }
+
+  // Particles
+  function particlesBurst(x,y,color){
+    for(let i=0;i<16;i++){
+      const a = rand(0,Math.PI*2), s = rand(0.8,3.0);
+      state.particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life: rand(300,700),color});
+    }
+  }
+
+  // Creatures AI
+  function updateCreatures(dt){
+    for(const c of state.creatures){
+      const d = dist(c.x,c.y,state.player.x,state.player.y);
+      const fearLight = state.player.flashlightOn && d<260 && !state.isNight ? 0.7 : 0.0;
+      const chase = state.isNight ? 1.0 : 0.35 - fearLight;
+
+      // Simple wander + chase
+      const ang = Math.atan2(state.player.y - c.y, state.player.x - c.x);
+      const jitter = Math.sin((performance.now()+c.jitter)/500)*0.5;
+      const sp = c.speed * (0.5 + 0.6*chase);
+      c.vx = Math.cos(ang + jitter*0.25) * sp;
+      c.vy = Math.sin(ang + jitter*0.25) * sp;
+
+      // If very close and night and player outside -> damage
+      if(d<38 && state.isNight && !state.player.inside){
+        state.player.health -= 22 * dt;
+        if(state.player.health<=0){ gameOver(); return; }
+      }
+
+      // Flee from strong light at night a bit
+      if(state.player.flashlightOn && state.isNight && d<180){
+        c.vx *= -0.5; c.vy *= -0.5;
+      }
+
+      // Move
+      c.x += c.vx; c.y += c.vy;
+
+      // House collision: creatures do not enter
+      const insideHouse = Math.abs(c.x-state.house.x) < state.house.w*0.5 && Math.abs(c.y-state.house.y) < state.house.h*0.5;
+      if(insideHouse){
+        // push out
+        if(Math.abs(c.x-state.house.x) > Math.abs(c.y-state.house.y)){
+          c.x = c.x > state.house.x ? state.house.x + state.house.w*0.5 + 4 : state.house.x - state.house.w*0.5 - 4;
+        } else {
+          c.y = c.y > state.house.y ? state.house.y + state.house.h*0.5 + 4 : state.house.y - state.house.h*0.5 - 4;
+        }
+      }
+
+      // Dead creature dissolves
+      if(c.hp<=0){
+        // Drop scrap
+        state.scraps.push({x:c.x+rand(-6,6),y:c.y+rand(-6,6),collected:false});
+        particlesBurst(c.x,c.y,'#a78bfa');
+        c.x = 99999; c.y = 99999; c.vx=0; c.vy=0; c.hp=0;
+      }
+    }
+    // Remove far-away dead
+    state.creatures = state.creatures.filter(c=>c.x<90000);
+  }
+
+  // Scraps pickup
+  function updateScraps(){
+    for(const s of state.scraps){
+      if(!s.collected && dist(s.x,s.y,state.player.x,state.player.y)<40){
+        if(state.player.item==='sack'){
+          s.collected = true;
+          // 50% chance convert to food
+          if(Math.random()<0.5){
+            state.player.food++; updateCounts(); toast('Found food in the sack!', 900);
+          } else {
+            toast('Collected scrap (future crafting)', 900);
+          }
+          particlesBurst(s.x,s.y,'#c8c8c8');
+        }
+      }
+    }
+  }
+
+  // Day/Night
+  function updateDayNight(dt){
+    state.time += dt;
+    const cycle = state.dayLength + state.nightLength;
+    const t = state.time % cycle;
+    const wasNight = state.isNight;
+    state.isNight = t >= state.dayLength;
+    // UI bar
+    const progress = state.isNight ? 1 - ((t - state.dayLength)/state.nightLength) : 1 - (t/state.dayLength);
+    document.getElementById('barDay').style.width = (progress*100).toFixed(1)+'%';
+
+    // At transition to night: warn
+    if(!wasNight && state.isNight){
+      toast('Night falls. Stay inside or use light!', 1700);
+    }
+    if(wasNight && !state.isNight){
+      toast('Dawn breaks. You feel safer.', 1400);
+    }
+  }
+
+  // Player movement & rules
+  function updatePlayer(dt){
+    const p = state.player;
+    let mx=0,my=0;
+    if(state.keys['w'] || state.keys['arrowup']) my -= 1;
+    if(state.keys['s'] || state.keys['arrowdown']) my += 1;
+    if(state.keys['a'] || state.keys['arrowleft']) mx -= 1;
+    if(state.keys['d'] || state.keys['arrowright']) mx += 1;
+    if(mx!==0||my!==0){
+      const len = Math.hypot(mx,my) || 1;
+      p.x += (mx/len) * p.speed * 2.0;
+      p.y += (my/len) * p.speed * 2.0;
+    }
+
+    // Inside house detection
+    const inside = Math.abs(p.x-state.house.x) < state.house.w*0.5 && Math.abs(p.y-state.house.y) < state.house.h*0.5;
+    p.inside = inside;
+
+    // Deadly outside at night (no instant kill; damage over time)
+    if(state.isNight && !p.inside){
+      // If flashlight on, reduce damage
+      const dmg = p.flashlightOn ? 6.0 : 14.0;
+      p.health -= dmg * dt;
+      if(p.health<=0){ gameOver(); return; }
+    }
+
+    // Hunger drains slowly; when low, health decays
+    p.hunger -= 1.6 * dt;
+    if(p.hunger<0){ p.hunger=0; p.health -= 4.5*dt; if(p.health<=0) { gameOver(); return; } }
+
+    document.getElementById('barHealth').style.width = clamp(p.health,0,100)+'%';
+    document.getElementById('barHunger').style.width = clamp(p.hunger,0,100)+'%';
+  }
+
+  function gameOver(){
+    centerMessage('GAME OVER');
+    pauseAndReset();
+  }
+
+  function theEnd(){
+    centerMessage('THE END');
+    pauseAndReset();
+  }
+
+  function pauseAndReset(){
+    state.started = false;
+    setTimeout(()=>showStart(), 1400);
+  }
+
+  // ---- Rendering ----
+  function draw(){
+    // Background sky based on time
+    const t = (state.time % (state.dayLength+state.nightLength));
+    const dayT = state.isNight ? (t-state.dayLength)/state.nightLength : t/state.dayLength;
+    const skyTop = state.isNight ? '#05050b' : '#78a9ff';
+    const skyBot = state.isNight ? '#0a0a16' : '#c9e7ff';
+    const grd = ctx.createLinearGradient(0,0,0,H);
+    grd.addColorStop(0, skyTop);
+    grd.addColorStop(1, skyBot);
+    ctx.fillStyle = grd;
+    ctx.fillRect(0,0,W,H);
+
+    // Cabin / start room
+    if(state.inStartRoom){
+      drawStartRoom();
+    } else {
+      drawWorld();
+    }
+
+    // Particles
+    for(const p of state.particles){
+      p.x += p.vx; p.y += p.vy; p.life -= 16;
+    }
+    state.particles = state.particles.filter(p=>p.life>0);
+    for(const p of state.particles){
+      const s = mapToScreen(p.x,p.y);
+      ctx.globalAlpha = clamp(p.life/700, 0, 1);
+      ctx.fillStyle = p.color;
+      ctx.beginPath(); ctx.arc(s.x, s.y, 3, 0, Math.PI*2); ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+
+    // Flashlight cone vignette at night or when on
+    if(!state.inStartRoom && (state.isNight || state.player.flashlightOn)){
+      const s = mapToScreen(state.player.x, state.player.y);
+      const r = state.player.flashlightOn ? 280 : 120;
+      const g = ctx.createRadialGradient(s.x, s.y, 60, s.x, s.y, r);
+      g.addColorStop(0, 'rgba(255,255,255,0)');
+      g.addColorStop(1, 'rgba(0,0,0,0.88)');
+      ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+    }
+
+    // On-screen night warning
+    if(state.isNight && !state.player.inside){
+      ctx.fillStyle = 'rgba(255,60,60,.8)';
+      ctx.font = '700 18px UI,Inter,Arial';
+      ctx.fillText('It is night. You are outside. You are not safe.', 16, H-120);
+    }
+  }
+
+  function drawStartRoom(){
+    // Purple room gradient walls/floor + a glowing door
+    const centerX = W/2, centerY = H/2;
+    // Vignette is from body CSS already; here we draw a stylized door
+    const doorW = Math.min(220, W*0.35), doorH = Math.min(360, H*0.6);
+    const grd = ctx.createLinearGradient(0, centerY-doorH/2, 0, centerY+doorH/2);
+    grd.addColorStop(0, '#a58cff'); grd.addColorStop(1, '#6f53ff');
+    ctx.fillStyle = grd;
+    roundedRect(ctx, centerX-doorW/2, centerY-doorH/2, doorW, doorH, 16); ctx.fill();
+
+    // Handle
+    ctx.fillStyle = '#2a137a';
+    roundedRect(ctx, centerX+doorW/2-36, centerY, 12, 28, 4); ctx.fill();
+
+    // Prompt
+    ctx.fillStyle = 'rgba(255,255,255,.9)';
+    ctx.font = '700 22px Inter,Arial';
+    ctx.textAlign = 'center';
+    ctx.fillText('Walk into the door (press E)', centerX, centerY + doorH/2 + 36);
+    ctx.textAlign = 'left';
+  }
+
+  function drawWorld(){
+    // Ground
+    const g = ctx.createLinearGradient(0, H*0.55, 0, H);
+    g.addColorStop(0, state.isNight ? '#0b0b17' : '#577a3c');
+    g.addColorStop(1, state.isNight ? '#060610' : '#375225');
+    ctx.fillStyle = g; ctx.fillRect(0, H*0.55, W, H*0.45);
+
+    // House (simple rectangle with door)
+    const hx = state.house.x, hy = state.house.y;
+    drawHouse(hx,hy);
+
+    // Trees
+    for(const t of state.trees){
+      drawTree(t.x,t.y,t.sz);
+    }
+    // Scraps
+    for(const s of state.scraps){
+      if(s.collected) continue;
+      const p = mapToScreen(s.x,s.y);
+      const v = visibilityAt(s.x,s.y);
+      if(v<0.05) continue;
+      ctx.globalAlpha = v;
+      ctx.fillStyle = '#bdbdbd';
+      ctx.beginPath(); ctx.arc(p.x,p.y,5,0,Math.PI*2); ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+    // Creatures
+    for(const c of state.creatures){
+      drawCreature(c);
+    }
+
+    // Player “camera” minimal hands/item (immersive UI)
+    drawHands();
+  }
+
+  function mapToScreen(x,y){
+    // Simple 2.5D: map world coords (px) to screen with fake perspective.
+    const dx = x - state.player.x;
+    const dy = y - state.player.y;
+    const scale = 1; // world scale
+    const sx = W/2 + dx*scale*0.8;
+    const sy = H*0.62 + dy*scale*0.6;
+    return {x:sx, y:sy};
+  }
+
+  function visibilityAt(x,y){
+    if(!state.isNight) return 1;
+    if(state.player.flashlightOn){
+      const d = dist(x,y,state.player.x,state.player.y);
+      return clamp(1 - d/380, 0, 1);
+    }
+    return 0.08;
+  }
+
+  function drawHouse(x,y){
+    const p1 = mapToScreen(x - state.house.w/2, y - state.house.h/2);
+    const p2 = mapToScreen(x + state.house.w/2, y + state.house.h/2);
+    const v = clamp(state.isNight ? 0.7 : 1, 0.4, 1);
+    ctx.globalAlpha = v;
+    ctx.fillStyle = state.isNight ? '#1b1b2a' : '#6d5b4b';
+    ctx.fillRect(p1.x, p1.y, p2.x-p1.x, p2.y-p1.y);
+    // roof
+    ctx.fillStyle = state.isNight ? '#0f0f18' : '#473d35';
+    ctx.fillRect(p1.x, p1.y-18, p2.x-p1.x, 18);
+    // door
+    const d = state.house.door;
+    const dp = mapToScreen(d.x, d.y);
+    ctx.fillStyle = '#3b2f24';
+    roundedRect(ctx, dp.x-16, dp.y-24, 32, 48, 6); ctx.fill();
+    ctx.fillStyle = '#c9aa6b'; ctx.fillRect(dp.x+6, dp.y, 6, 6);
+    ctx.globalAlpha = 1;
+  }
+
+  function drawTree(x,y,sz){
+    const p = mapToScreen(x,y);
+    const v = visibilityAt(x,y);
+    if(v<0.05) return;
+    ctx.globalAlpha = v;
+    // trunk
+    ctx.fillStyle = state.isNight ? '#2c2430' : '#5a3d25';
+    ctx.fillRect(p.x-4, p.y-sz*0.6, 8, sz*0.6);
+    // crown
+    ctx.fillStyle = state.isNight ? '#1c2b1c' : '#2e652e';
+    ctx.beginPath(); ctx.arc(p.x, p.y-sz*0.8, sz*0.55, 0, Math.PI*2); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
+  function drawCreature(c){
+    const p = mapToScreen(c.x,c.y);
+    const v = visibilityAt(c.x,c.y);
+    if(v<0.05) return;
+    ctx.globalAlpha = clamp(v*0.95, 0, 1);
+    // “Realistic-ish” silhouette: tall two-legged deer-like shape
+    const base = 28;
+    ctx.fillStyle = state.isNight ? 'rgba(140,0,180,0.9)' : 'rgba(70,50,40,0.85)';
+    roundedRect(ctx, p.x-6, p.y-base-24, 12, 24, 6); // torso
+    ctx.fillRect(p.x-2, p.y-base, 4, 20); // spine
+    ctx.fillRect(p.x-9, p.y-base, 4, 22); // leg L
+    ctx.fillRect(p.x+5, p.y-base, 4, 22); // leg R
+    // head with antlers
+    ctx.beginPath(); ctx.arc(p.x, p.y-base-34, 8, 0, Math.PI*2); ctx.fill();
+    // eyes glow slightly at night
+    if(state.isNight){
+      ctx.fillStyle = '#f6f0ff';
+      ctx.fillRect(p.x-4, p.y-base-38, 2, 2);
+      ctx.fillRect(p.x+2, p.y-base-38, 2, 2);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawHands(){
+    // subtle weapon/flashlight at bottom center (first-person)
+    const item = state.player.item;
+    const y = H - 80;
+    const x = W/2 + 40;
+    ctx.fillStyle = '#1e1e2a';
+    roundedRect(ctx, x, y, 110, 22, 10); ctx.fill();
+    ctx.fillStyle = '#d1d1e6';
+    ctx.font = '600 14px Inter,Arial';
+    ctx.fillText(itemLabel(item), x+10, y+15);
+    // Add tiny icon
+    ctx.fillText(item==='axe'?'🪓':item==='food'?'🥫':item==='sack'?'🎒':'🔦', x+86, y+15);
+  }
+
+  function roundedRect(c,x,y,w,h,r){ c.beginPath(); c.moveTo(x+r,y); c.arcTo(x+w,y,x+w,y+h,r); c.arcTo(x+w,y+h,x,y+h,r); c.arcTo(x,y+h,x,y,r); c.arcTo(x,y,x+w,y,r); c.closePath(); }
+
+  // ---- Loop ----
+  function frame(now){
+    const dt = Math.min((now - state.lastFrame)/1000, 0.05);
+    state.lastFrame = now;
+    if(state.started){
+      updateDayNight(dt);
+      updatePlayer(dt);
+      updateCreatures(dt);
+      updateScraps();
+      draw();
+      // Win condition idea (prototype): survive one full night + day
+      if(state.time > state.dayLength + state.nightLength + state.dayLength){
+        theEnd();
+      }
+    }
+    requestAnimationFrame(frame);
+  }
+
+  // ---- UI Start Modal ----
+  const startModal = document.getElementById('startModal');
+  document.getElementById('soloBtn').addEventListener('click', ()=>{
+    state.mode='solo'; toast('Solo selected', 800);
+  });
+  document.getElementById('multiBtn').addEventListener('click', ()=>{
+    state.mode='multi'; toast('Multiplayer coming soon (UI only)', 1400);
+  });
+  document.getElementById('startBtn').addEventListener('click', ()=>{
+    startGame();
+  });
+
+  function showStart(){
+    startModal.style.display='flex';
+    document.body.classList.add('starting');
+    // Reset state
+    Object.assign(state.player, {x:0,y:0,health:100,hunger:40,food:3,item:'flashlight',flashlightOn:true,inside:true});
+    state.inStartRoom = true;
+    state.time = 0;
+    genWorld();
+    updateCounts();
+    document.getElementById('barHealth').style.width = '100%';
+    document.getElementById('barHunger').style.width = '40%';
+    document.getElementById('barDay').style.width = '100%';
+  }
+
+  function startGame(){
+    state.started = true;
+    state.lastFrame = performance.now();
+    startModal.style.display='none';
+    toast('Find supplies. Avoid creatures at night.', 1800);
+  }
+
+  // Init
+  genWorld();
+  showStart();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
